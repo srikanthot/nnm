@@ -1,0 +1,74 @@
+# EDD business configuration (non-secret). Secrets stay in .env.
+# Loaded by src/edd/appconfig.py, which merges this over baked-in defaults — so the
+# pipeline runs even if this file is missing or partial. Operators can tune it here
+# without touching code.
+
+client_type:
+  # A primary client is treated as "cannabis" when its KYC Nature of Business matches any
+  # of these keywords (case-insensitive). Everything else is "other" — and the licence &
+  # registry check is SKIPPED for non-cannabis clients.
+  cannabis_keywords:
+    - cannabis
+    - canna
+    - marijuana
+    - weed
+    - thc
+    - cbd
+    - hemp
+    - dispensary
+
+provinces:
+  # Used when the KYC gives no province. Canada-wide solution, so this is only a fallback.
+  default: BC
+  # Province -> that province's cannabis RETAIL registry. The licence check routes a retailer
+  # to its province's list; cultivators/processors always go to Health Canada (federal).
+  # Add a province by sourcing its list into data/reference/<file> and adding a row here.
+  retail_registry:   # NOTE: province codes are quoted — unquoted ON/NO are YAML booleans
+    "BC": { key: bc_lcrb,  file: bc_lcrb.csv,  label: "BC LCRB — cannabis retail stores",            source: "gov.bc.ca" }
+    "ON": { key: on_agco,  file: on_agco.csv,  label: "Ontario AGCO — authorized cannabis retail",   source: "agco.ca" }
+    "AB": { key: ab_aglc,  file: ab_aglc.csv,  label: "Alberta AGLC — cannabis retailers",           source: "aglc.ca" }
+    "SK": { key: sk_slga,  file: sk_slga.csv,  label: "Saskatchewan SLGA — cannabis retailers",      source: "slga.com" }
+    "MB": { key: mb_lgca,  file: mb_lgca.csv,  label: "Manitoba LGCA — cannabis retailers",          source: "lgcamb.ca" }
+
+counterparties:
+  # Besides every matched cannabis counterparty, how many top counterparties by transaction
+  # volume to keep for the licence check / report. Customizable.
+  licence_check_top_n: 20
+  # How many counterparties to show in the report's "by volume" table.
+  report_top_n: 50
+
+thresholds:
+  # Fuzzy-match thresholds (0-100). Higher = stricter (fewer matches).
+  health_canada: 88
+  provincial_retail: 85
+  # Sanctions stays SENSITIVE (85): a missed sanctions hit is the worst AML outcome, and a hit
+  # routes to a human freeze — never an auto-clear — so false positives cost only review time.
+  # PEP is stricter (95): a PEP match is an enhanced-review signal, not a block, and at 85 the
+  # token-sort matcher flagged common given-name collisions (e.g. "Yonghua Li" vs "Lu Yonghua" /
+  # "Liu Yonghao" — different people) which floored the recommendation and cascaded into the
+  # transaction typologies. 95 keeps true matches (exact / name-order variants score 100) and drops
+  # wrong-person near-names. POLICY decision for the AML SME — align to the configured
+  # watchlist tuning.
+  sanctions: 85
+  pep: 95
+
+criminal:
+  # Credit unions span Canada, so a record could be in any province regardless of residence
+  # When true, the criminal check covers all provinces, not just the
+  # home province. Automated path is a licensed feed; manual until then.
+  all_provinces: true
+  provinces: ["BC", "AB", "SK", "MB", "ON", "QC", "NB", "NS", "PE", "NL", "YT", "NT", "NU"]
+
+features:
+  # Replace member names with tokens (Party A / Counterparty 1) before the LLM assessment,
+  # and map them back in the final report — so no member PII reaches the model for the summary.
+  pseudonymize_before_llm: true
+  # Reproduce the submitted KYC (and its licence checklist) as page 1 of the report.
+  reproduce_kyc: false
+  # Write a per-run audit manifest (AUDIT-<case>.md + .json) of every action and LLM use.
+  write_audit: true
+  # Whether the tool may PRE-RECOMMEND an STR from a near-exact sanctions NAME match. OFF by
+  # default: a name score is not identity, and a sanctions hit's path (asset freeze + OSFI/GAC
+  # report) differs from a FINTRAC STR, so a hit floors to freeze + mandatory human/sanctions-team
+  # confirmation instead. Turn on ONLY with the AML SME's sign-off.
+  sanctions_auto_str: false

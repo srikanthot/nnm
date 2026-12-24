@@ -1,0 +1,45 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# EDD pipeline — .gitignore
+# Never commit real member PII, secrets, run outputs or cruft.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# secrets / local config — NEVER commit
+.env
+*.env
+!.env.example
+
+# ALL real member data (KYC + transactions + reference lists) — PII. Never commit.
+# (covers every data/ subfolder: datasources, source, sample, reference, ...)
+data/
+
+# run outputs (reports / CSVs / audit JSON — contain real member PII)
+# (covers out/ and any out-* run-output directory)
+out*/
+
+# local archive of run outputs + audit logs + snapshots (moved here to keep the repo clean) — PII
+local_runs/
+
+# analyst "golden" labels carry the real member + owner names (PII) — commit only the *.example template
+eval/golden/*.json
+!eval/golden/*.example.json
+
+# WORM audit logs (LLM-call logs)
+worm/
+
+# staging snapshots / archives
+*.tgz
+*.zip
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

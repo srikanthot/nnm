@@ -1,0 +1,32 @@
+# EDD pipeline — pinned dependencies. Python 3.11+ required.
+# --- Agent runtime ---
+agent-framework==1.26.0
+# foundry is versioned independently of agent-framework (latest on PyPI is 1.16.x — there is
+# no 1.26.0). Pin to the current line; bump when a tested version is confirmed.
+agent-framework-foundry>=1.16.0
+openai>=3.0.0
+azure-identity>=1.19.0
+# --- Documents / data ---
+python-docx>=1.1.2
+openpyxl>=3.1.5
+pandas>=2.2.0
+# --- Lookups ---
+httpx>=0.27.0
+beautifulsoup4>=4.12.0
+lxml>=5.0.0
+rapidfuzz>=3.10.0
+# --- Config / output ---
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+python-dotenv>=1.0.1
+PyYAML>=6.0.2
+# --- Optional: eval (Phase 4) ---
+# azure-ai-evaluation>=1.0.0
+# ragas>=0.2.0   (pin; collections API)
+# deepeval>=1.0.0
+
+# --- Supporting-evidence screenshots (business website + adverse-media pages) ---
+# `pip install -r requirements.txt` installs the package below. Playwright also needs its
+# browser engine ONCE per machine (pip cannot do this step):  playwright install chromium
+# If that engine is missing the pipeline still runs — it just keeps the source links.
+playwright>=1.40.0

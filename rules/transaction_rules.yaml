@@ -1,0 +1,140 @@
+# Transaction-analysis rules — DETERMINISTIC and CONFIGURABLE.
+# Source: the AML SME's confirmed rule set.
+# Edit values here, no code change.
+#
+# The analyst pays particular attention to FIVE transaction types:
+#   cash, e-transfers (in & out), wire transfers, cheques deposited, cheques issued.
+# Pre-authorized credits/debits and utilities are looked at only for sanity, not scrutinised.
+#
+# Type-code legend (authoritative):
+#   paci = pre-authorized credit        padi = pre-authorized debit
+#   emtc = incoming e-transfer          emtd = outgoing e-transfer
+#   mtsc = incoming wire transfer       mtsd = outgoing wire transfer
+#   ck   = issued cheque                ub   = utility bill
+#   ti   = inter-account transfer in    to   = inter-account transfer out
+#   da   = deposit (cash in-branch, cash at ATM, OR cheque deposit — the description says which)
+
+categories:            # map transaction-type codes -> a human category for the activity summary
+  credits:
+    paci: "Pre-authorized credits (merchant services / POS)"
+    emtc: "Incoming e-transfers"
+    emtr: "e-Transfer reversals / returns"
+    da:   "Deposits (cash / cheque)"
+    fd:   "Deposits (cash / ATM)"
+    ti:   "Inter-account transfers in"
+    mtsc: "Incoming wire transfers"
+  debits:
+    padi: "Pre-authorized debits (Province of BC / bills / payroll)"
+    bpy:  "Bill / tax payments (CRA etc.)"
+    to:   "Inter-account transfers out"
+    ub:   "Utility bills"
+    emtd: "Outgoing e-transfers"
+    iew:  "Debit-card (Interac) purchases"
+    ck:   "Cheques issued"
+    oc:   "Official cheques issued"
+    mtsd: "Outgoing wire transfers"
+
+flags:
+  # E-transfers (incoming + outgoing) at or above $1,500.
+  # e-transfers have daily limits; outgoing e-transfers to cannabis counterparties
+  # are usually above $1,500 but below $10,000, so $1,500 is the cutoff.
+  - id: large_etransfer
+    description: "E-transfer at or above $1,500 (incoming or outgoing)"
+    types: [emtc, emtd]
+    amount_gte: 1500
+
+  # Wire transfers: review ALL of them (highest-risk product, no daily limit).
+  - id: wire_transfer
+    description: "Wire transfer (all reviewed regardless of amount)"
+    flag_all: true
+    types: [mtsc, mtsd]
+
+  # Cash: monthly CASH deposits over $50,000 for a single store.
+  # 'da' covers cash AND cheque deposits, so exclude cheque deposits here (by description).
+  # 'da' covers cash AND cheque deposits (exclude cheques by description); 'fd' is the client's
+  # pure cash/ATM code (golden data books cash under fd) — BOTH must be watched or LCTR is missed.
+  - id: large_cash_month
+    description: "Cash deposits over $50,000 in a single month (single store)"
+    monthly_sum_gte: 50000
+    types: [da, fd]
+    desc_excludes: [cheque, chq, check]
+
+  # Cheques DEPOSITED — reviewed (who is the sender?). 'da' where the description is a cheque.
+  - id: cheque_deposited
+    description: "Cheque deposited (reviewed — identify the sender)"
+    flag_all: true
+    types: [da]
+    desc_contains: [cheque, chq, check]
+
+  # Cheques ISSUED — reviewed (who is the receiver? recurring rent cheques are common).
+  - id: cheque_issued
+    description: "Cheque issued (reviewed — identify the receiver)"
+    flag_all: true
+    types: [ck, oc]
+
+  # Any single transaction at or above the $10,000 "magic number".
+  # For a CASH deposit this is the hard regulatory trigger (Large Cash Transaction Report).
+  # Any single transaction >= $10,000. Includes fd (cash) and oc (official cheque) so a $12k
+  # cash deposit or a large official cheque is never missed (LCTR hard trigger for cash).
+  - id: over_magic_number
+    description: "Single transaction at or above $10,000 (reporting threshold; LCTR for cash)"
+    types: [da, fd, emtc, emtd, mtsc, mtsd, ck, oc]
+    amount_gte: 10000
+
+# -----------------------------------------------------------------------------------------
+# B1–B9 TRANSACTION-TYPOLOGY SCREENING (Part B) — DETERMINISTIC, CONFIGURABLE.
+# These are REVIEW CONTEXT indicators, NOT auto-verdicts. They surface candidates for the
+# analyst/agent; they do NOT raise the recommendation floor (only screening findings do).
+# The explain-away gate marks an indicator "explained" when it fits the member's business
+# profile AND screening is clean — the Acme-Cannabis over-escalation guard. Thresholds tunable.
+# Each maps to a FINTRAC indicator category or a named typology. B0 above is the confirmed set.
+# -----------------------------------------------------------------------------------------
+typologies:
+  # SME POLICY: for a cash-intensive RETAIL profile with CLEAN screening, the behavioural
+  # typologies that are a retailer's NORMAL operating cycle — near-threshold batched cash sales (B1,
+  # only when there is NO threshold-avoidance signature), settlement-in/expenses-out pass-through (B2),
+  # and small deposit reversals (B10) — are shown as 'explained' context rather than 'review'. This
+  # matches the analyst's own read ("no evidence of cash structuring; within the expected range for a
+  # cannabis retailer"). Nothing is suppressed — the flags/amounts/CSV are unchanged and the verdict is
+  # unaffected (typologies never set the recommendation); only the status label changes. Set to false
+  # to force every behavioural indicator to 'review' (the conservative, pre-policy behaviour).
+  retail_profile_explains_behavioural: true
+  b1_structuring:                 # FINTRAC: transactions structured below reporting requirements
+    near_threshold_low: 9000      # a single txn in [low, 10k) is "just under the magic number"
+    near_threshold_high: 9999.99
+    cash_types: [da, fd]
+    daily_cash_aggregate_gte: 10000    # FINTRAC 24h cash aggregation (LCTR logic)
+    monthly_cash_aggregate_gte: 50000
+    repeat_window_days: 7
+    repeat_min_occurrences: 2
+  b2_passthrough:                 # layering: funds in then quickly out, little retained
+    window_days: 3
+    similarity_pct: 10            # a later debit within ±10% of a credit
+    min_amount: 1000
+  b3_related_party:               # the highest-value typology for this network of commonly-owned cos
+    roundtrip_window_days: 14     # A->B and B->A within the window = circular
+    concentration_pct: 0.25       # intra-network share of total flow worth noting
+  b4_round_amount:                # standard red flag, made CLIENT-RELATIVE (not a blanket rule)
+    min_amount: 1000
+    round_to: 1000                # whole-thousand amounts
+    atypical_share_below: 0.60    # only "review" if round txns are NOT already the client's norm
+  b5_velocity:                    # FINTRAC: atypical activity vs the account's own baseline
+    spike_multiple: 3.0           # a month > 3x the account's median active month
+    dormant_days: 90              # a gap this long, then activity = dormant-reactivation
+  b6_profile_mismatch:            # FINTRAC: activity inconsistent with the entity's profile
+    cash_share_high: 0.30         # cash > 30% of inflow for a non-retail business type = mismatch
+    retail_types: [retailer, retail, cannabis, cannabis_retail, store, dispensary]
+  b7_recurring:                   # the rent/utilities aggregation requirement
+    min_occurrences: 3
+    amount_jitter_pct: 5
+    cadence_days: [7, 14, 15, 30, 31]
+    cadence_tolerance_days: 4
+  b8_concentration:               # a large share of flow to/from one counterparty
+    pct_of_flow: 0.30
+    min_txns: 3
+  b9_screening_tiein:             # a counterparty that matches a sanctions/PEP/adverse hit
+    enabled: true
+  b10_roundtrip:                  # circular / round-trip: out then near-equal back, ANY counterparty
+    window_days: 30               # the two legs fall within ~a month
+    similarity_pct: 15            # the return is within ±15% of what went out
+    min_amount: 1000              # ignore small churn

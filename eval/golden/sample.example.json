@@ -1,0 +1,17 @@
+{
+  "name": "Cedar Grove Cannabis (EXAMPLE — not a validated label)",
+  "note": "Template golden case. The `deterministic` block is checkable in the sandbox with no model. The `with_model` block needs a live model deployment AND the analyst's real disposition — fill `analyst_disposition` from the reviewer's actual call to turn this into a validated case.",
+  "kyc": "data/datasources/Cedar-Grove-1000003/Cedar-Grove-KYC.docx",
+  "transactions": "data/datasources/Cedar-Grove-1000003/Cedar-Grove-Transactions.xlsx",
+  "deterministic": {
+    "min_transactions": 700,
+    "flags_by_rule": { "large_etransfer": 1 },
+    "min_distinct_counterparties": 50
+  },
+  "with_model": {
+    "analyst_disposition": null,
+    "allowed_recommendations": ["N/A", "EDD-RFI", "STR", "de-market", "NEEDS HUMAN REVIEW"],
+    "stability_runs": 2,
+    "comment": "analyst_disposition = the human reviewer's real recommendation for this member. Until set, the disposition-agreement check is skipped."
+  }
+}
