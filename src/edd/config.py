@@ -1,11 +1,13 @@
 """Central config + the chat-client factory.
 
 Everything that talks to the model goes through `foundry_chat_client()`. It picks
-auth automatically so you can test locally with JUST AN API KEY (no `az login`):
+auth automatically (first match wins):
 
-  1) AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT -> Azure OpenAI, key auth   (local, in-Canada capable)
-  2) OPENAI_API_KEY                               -> public OpenAI, key auth  (dev only, NOT Canada)
-  3) FOUNDRY_PROJECT_ENDPOINT + `az login`        -> Entra ID / managed identity (production)
+  0) APIM_BASE_URL + APIM_RESOURCE + `az login`    -> APIM gateway, Entra Bearer for a custom audience
+                                                      (OpenAI-shaped: model in the body). PREFERRED.
+  1) AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT  -> Azure OpenAI, key auth   (local)
+  2) OPENAI_API_KEY                                -> public OpenAI, key auth  (dev only, NOT Canada)
+  3) FOUNDRY_PROJECT_ENDPOINT + `az login`         -> Entra ID / managed identity
 
 Only the chosen path's vars need to be set. See .env.example.
 """
@@ -19,6 +21,9 @@ load_dotenv()  # Agent Framework does NOT auto-load .env — do it ourselves.
 
 class Settings:
     foundry_model: str = os.getenv("FOUNDRY_MODEL", "")   # set in .env; model-agnostic, no hardcoded default
+    # Option 0 — APIM gateway (OpenAI-shaped: model in the body; Entra Bearer for a custom audience)
+    apim_base_url: str = os.getenv("APIM_BASE_URL", "")   # e.g. https://<apim>.azure-api.net/openai
+    apim_resource: str = os.getenv("APIM_RESOURCE", "")   # Entra audience, e.g. api://<app-id>
     # Option 1 — Azure OpenAI key
     azure_openai_endpoint: str = os.getenv("AZURE_OPENAI_ENDPOINT", "")
     azure_openai_api_key: str = os.getenv("AZURE_OPENAI_API_KEY", "")
@@ -36,6 +41,9 @@ class Settings:
     allow_public_openai: bool = os.getenv("EDD_ALLOW_PUBLIC_OPENAI", "").lower() in ("1", "true", "yes")
 
     def auth_mode(self) -> str:
+        # APIM gateway wins when configured (Entra Bearer for a custom audience; az login / managed identity).
+        if self.apim_base_url and self.apim_resource:
+            return "apim"
         if self.azure_openai_api_key and self.azure_openai_endpoint:
             return "azure_key"
         if self.foundry_project_endpoint:
@@ -47,6 +55,18 @@ class Settings:
 
 
 settings = Settings()
+
+# Reasoning models (gpt-5 / o-series) reject a non-default temperature and `seed`.
+_NO_SAMPLING_PREFIXES = ("gpt-5", "gpt5", "o1", "o3", "o4")
+
+
+def sampling_options() -> dict:
+    """Deterministic sampling for the pipeline — temperature 0 + a fixed seed, so identical runs give
+    the same output. EXCEPT gpt-5 / reasoning models reject those params; for them return {} so the
+    options are omitted instead of erroring. Keyed off the configured model (`FOUNDRY_MODEL`)."""
+    if (settings.foundry_model or "").lower().startswith(_NO_SAMPLING_PREFIXES):
+        return {}
+    return {"temperature": 0, "seed": 7}
 
 
 @lru_cache(maxsize=1)
@@ -62,6 +82,23 @@ def foundry_chat_client():
     if not settings.foundry_model:
         raise RuntimeError("Set FOUNDRY_MODEL in .env to your chat-model deployment name "
                            "(the pipeline is model-agnostic — no model is hardcoded).")
+
+    if mode == "apim":
+        # OpenAI-shaped gateway: the path is /openai/chat/completions with the model in the BODY, so use
+        # the OpenAI client (base_url) — NOT the Azure client, which would append the model to the URL.
+        # Auth is an Entra Bearer token for a CUSTOM audience that MUST refresh (~1h expiry). On the
+        # pinned agent-framework, OpenAIChatClient.api_key accepts a Callable[[], str]; we pass the token
+        # PROVIDER so the SDK resolves a fresh token per request (-> "Authorization: Bearer <token>").
+        # DefaultAzureCredential works from `az login` now and from VM managed identity later (no hardcoding).
+        from agent_framework.openai import OpenAIChatClient
+        from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+        token_provider = get_bearer_token_provider(
+            DefaultAzureCredential(), f"{settings.apim_resource}/.default")
+        return OpenAIChatClient(
+            model=settings.foundry_model,
+            base_url=settings.apim_base_url,   # the SDK appends /chat/completions
+            api_key=token_provider,            # callable -> refreshing Bearer token
+        )
 
     if mode == "azure_key":
         from agent_framework.openai import OpenAIChatClient
@@ -85,7 +122,8 @@ def foundry_chat_client():
 
     raise RuntimeError(
         "No model auth configured. Copy .env.example to .env and set ONE of: "
-        "AZURE_OPENAI_API_KEY+AZURE_OPENAI_ENDPOINT (in-Canada key), or FOUNDRY_PROJECT_ENDPOINT "
-        "(az login, production in-Canada). Public OpenAI (OPENAI_API_KEY) sends data out of Canada "
-        "and is enabled only with EDD_ALLOW_PUBLIC_OPENAI=1 for local dev."
+        "APIM_BASE_URL+APIM_RESOURCE (APIM gateway via az login / managed identity), or "
+        "AZURE_OPENAI_API_KEY+AZURE_OPENAI_ENDPOINT (Azure OpenAI key), or FOUNDRY_PROJECT_ENDPOINT "
+        "(Entra ID). Public OpenAI (OPENAI_API_KEY) sends data out of Canada and is enabled only "
+        "with EDD_ALLOW_PUBLIC_OPENAI=1 for local dev."
     )

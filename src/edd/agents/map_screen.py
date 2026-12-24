@@ -12,7 +12,7 @@ and composes the EDD NameFinding (including the fail-closed rules a watchlist/se
 from __future__ import annotations
 import asyncio
 
-from ..config import foundry_chat_client
+from ..config import foundry_chat_client, sampling_options
 from ..models import NameFinding, Party, Role, MatchDecision
 from ..screening import adverse_media
 from ..screening.sanctions import SanctionsScreener
@@ -39,7 +39,8 @@ async def screen_one(party: Party, identifiers: dict, search, chat_client,
         entity_type=("company" if party.role == Role.entity else "person"),
         identifiers=identifiers or {})
     logger = (lambda **kw: worm.log_call(out_dir, case, **kw)) if out_dir else None
-    am = await adverse_media.screen(entity, chat_client=chat_client, search=search, logger=logger)
+    am = await adverse_media.screen(entity, chat_client=chat_client, search=search, logger=logger,
+                                    sampling=sampling_options())
 
     finding = NameFinding(
         name=party.name, decision=_DECISION[am.decision], summary=am.summary,

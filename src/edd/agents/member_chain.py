@@ -10,7 +10,7 @@ use MagenticBuilder. The simple sequential version below runs today.
 from __future__ import annotations
 
 from ..appconfig import CFG
-from ..config import foundry_chat_client
+from ..config import foundry_chat_client, sampling_options
 from ..models import EddDossier, MemberAssessment
 from ..privacy import pseudonymize as pii
 from ..output import worm
@@ -18,7 +18,9 @@ from . import decision_gate
 
 # temperature 0 (+ a fixed seed) so three identical runs give the same recommendation — the
 # drift the audit saw came from unset temperature on top of a free-text verdict. (Audit #4.)
-_DET = {"temperature": 0, "seed": 7}
+# deterministic sampling (temperature 0 + fixed seed) — automatically omitted for gpt-5 / reasoning
+# models that reject those params (see config.sampling_options()).
+_DET = sampling_options()
 
 REASONER = (
     "You are an AML EDD analyst at a Canadian credit union reviewing a higher-risk member. "
