@@ -91,7 +91,9 @@ def foundry_chat_client():
         # PROVIDER so the SDK resolves a fresh token per request (-> "Authorization: Bearer <token>").
         # DefaultAzureCredential works from `az login` now and from VM managed identity later (no hardcoding).
         from agent_framework.openai import OpenAIChatClient
-        from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+        # async provider: the OpenAI SDK AWAITS the api_key callable, so it must come from the aio
+        # package (the sync provider returns a str and triggers "object str can't be used in 'await'").
+        from azure.identity.aio import DefaultAzureCredential, get_bearer_token_provider
         token_provider = get_bearer_token_provider(
             DefaultAzureCredential(), f"{settings.apim_resource}/.default")
         return OpenAIChatClient(
